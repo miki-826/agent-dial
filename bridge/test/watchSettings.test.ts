@@ -14,8 +14,10 @@ describe("WatchSettingsStore", () => {
     assert.equal(a.set("vib", 0), true);
     assert.equal(a.set("timeout", 60), true);
     assert.equal(a.set("timeout", 45), false);
+    assert.equal(a.set("dim", 0), true);
+    assert.equal(a.set("dim", 7), false);
     assert.equal(a.set("nope", 1), false);
     const b = new WatchSettingsStore(file, { timeout: 30 });
-    assert.deepEqual(b.get(), { bright: 4, vib: false, snd: 3, muted: false, timeout: 60 });
+    assert.deepEqual(b.get(), { bright: 4, vib: false, snd: 3, dim: 0, muted: false, timeout: 60 });
   });
 });

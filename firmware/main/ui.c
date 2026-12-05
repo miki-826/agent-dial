@@ -22,7 +22,6 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 #define WORK_QUIET_US (10 * 1000000LL)       /* WORKING -> THINKING with no events */
 #define THINK_MAX_US (5 * 60 * 1000000LL)    /* THINKING -> IDLE at the latest */
 #define DONE_US (5 * 1000000LL)
-#define DIM_AFTER_US (5 * 60 * 1000000LL)
 #define SHIFT_EVERY_US (60 * 1000000LL)
 #define POMODORO_US (25 * 60 * 1000000LL)
 #define DANGER_HOLD_MS 1500
@@ -51,7 +50,7 @@ static int64_t s_pomo_until_us;
 /* burn-in */
 static uint8_t s_bright = 0xA0;
 /* menu settings (stored on the PC, echoed in every tick) */
-static int s_cfg_bright = 3, s_cfg_timeout = 30;
+static int s_cfg_bright = 3, s_cfg_timeout = 30, s_cfg_dim = 5;   /* dim: minutes, 0 = never */
 static bool s_cfg_vib = true;
 static int s_cfg_snd = 3;   /* 0 off, 1-3 */
 static const int SND_VOLUME[4] = { 0, 70, 82, 95 };
@@ -60,7 +59,7 @@ static int64_t s_cfg_local_us = -10000000;   /* last change made here */
 #define BRIGHT (BRIGHT_LEVELS[s_cfg_bright - 1])
 /* menu */
 static lv_obj_t *s_menu, *s_panel;
-static lv_obj_t *s_menu_val[6];
+static lv_obj_t *s_menu_val[7];
 static bool s_menu_open;
 static uint32_t s_frame;
 static int64_t s_last_shift_us;
@@ -210,6 +209,8 @@ static void on_msg(const proto_msg_t *m)
             s_cfg_snd = m->cfg_snd;
             sound_set_volume(SND_VOLUME[s_cfg_snd]);
             s_cfg_timeout = m->cfg_timeout;
+            s_cfg_dim = m->cfg_dim;
+            if (s_cfg_dim == 0) wake_screen();   /* "never": undo a dim already in place */
             if (bright_changed && s_bright != DIM) {
                 s_bright = BRIGHT;
                 board_set_brightness(s_bright);
@@ -540,8 +541,9 @@ static void app_tick(lv_timer_t *timer)
     }
 
     /* Burn-in care: dim after 5 quiet minutes, and drift the layout. */
-    bool quiet = (s_state == ST_IDLE || s_state == ST_DETACHED) && t - s_last_input_us > DIM_AFTER_US &&
-                 t - s_state_us > DIM_AFTER_US;
+    int64_t dim_after_us = (int64_t)s_cfg_dim * 60 * 1000000LL;
+    bool quiet = (s_state == ST_IDLE || s_state == ST_DETACHED) && s_cfg_dim > 0 && t - s_last_input_us > dim_after_us &&
+                 t - s_state_us > dim_after_us;
     if (quiet && s_bright > DIM && (t / 1000000) % 10 == 0) {
         s_bright = s_bright - 8 > DIM ? s_bright - 8 : DIM;
         board_set_brightness(s_bright);
@@ -563,9 +565,9 @@ static void app_tick(lv_timer_t *timer)
 
 /* ---- settings menu: swipe right to open; swipe left or a key closes ---- */
 
-enum { MI_BRIGHT, MI_VIB, MI_SND, MI_MUTE, MI_TIMEOUT, MI_POMO, MI_COUNT };
+enum { MI_BRIGHT, MI_DIM, MI_VIB, MI_SND, MI_MUTE, MI_TIMEOUT, MI_POMO, MI_COUNT };
 static const char *const MENU_NAMES[MI_COUNT] = {
-    "明るさ", "振動", "承認の音", "承認先", "待ち時間", "ポモドーロ",
+    "明るさ", "自動で暗く", "振動", "承認の音", "承認先", "待ち時間", "ポモドーロ",
 };
 
 static void menu_refresh(void)
@@ -574,6 +576,9 @@ static void menu_refresh(void)
     char b[32];
     snprintf(b, sizeof(b), "%d / 4", s_cfg_bright);
     lv_label_set_text(s_menu_val[MI_BRIGHT], b);
+    if (s_cfg_dim) snprintf(b, sizeof(b), "%d分後", s_cfg_dim);
+    else snprintf(b, sizeof(b), "しない");
+    lv_label_set_text(s_menu_val[MI_DIM], b);
     lv_label_set_text(s_menu_val[MI_VIB], s_cfg_vib ? "オン" : "オフ");
     lv_label_set_text(s_menu_val[MI_SND], SND_NAMES[s_cfg_snd]);
     lv_label_set_text(s_menu_val[MI_MUTE], s_muted ? "PCのみ" : "時計");
@@ -630,6 +635,10 @@ static void on_menu_row(lv_event_t *e)
         s_bright = BRIGHT;
         board_set_brightness(s_bright);
         proto_send_set("bright", s_cfg_bright);
+        break;
+    case MI_DIM:
+        s_cfg_dim = s_cfg_dim == 5 ? 15 : s_cfg_dim == 15 ? 30 : s_cfg_dim == 30 ? 0 : 5;
+        proto_send_set("dim", s_cfg_dim);
         break;
     case MI_VIB:
         s_cfg_vib = !s_cfg_vib;
@@ -692,9 +701,9 @@ static void build_menu(lv_obj_t *scr)
     lv_label_set_text(title, "設定");
     for (int i = 0; i < MI_COUNT; i++) {
         lv_obj_t *row = lv_obj_create(s_menu);
-        lv_obj_set_size(row, 280, 44);
-        lv_obj_align(row, LV_ALIGN_CENTER, 0, -120 + i * 50);
-        lv_obj_set_style_radius(row, 22, 0);
+        lv_obj_set_size(row, 280, 40);
+        lv_obj_align(row, LV_ALIGN_CENTER, 0, -128 + i * 44);   /* 7 rows inside the circle */
+        lv_obj_set_style_radius(row, 20, 0);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x24242e), 0);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x3a3a48), LV_STATE_PRESSED);
         lv_obj_set_style_border_width(row, 0, 0);

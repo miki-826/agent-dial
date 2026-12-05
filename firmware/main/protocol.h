@@ -17,6 +17,7 @@ typedef struct {
     int cfg_snd;         /* 0 off, 1-3 volume */
     int cfg_bright;      /* 1-4 */
     int cfg_timeout;     /* seconds */
+    int cfg_dim;         /* minutes before dimming, 0 = never */
     bool danger;         /* approval_req */
     int timeout;         /* approval_req: seconds */
     int progress;        /* state: 0-100 through the TODO list, -1 unknown */

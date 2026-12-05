@@ -11,7 +11,7 @@ export interface TickMessage {
   project: string;
   muted: boolean;
   /** Menu settings echoed back to the watch (see watchSettings.ts). */
-  cfg?: { bright: number; vib: boolean; snd: number; timeout: number };
+  cfg?: { bright: number; vib: boolean; snd: number; dim: number; timeout: number };
 }
 
 export interface StateMessage {

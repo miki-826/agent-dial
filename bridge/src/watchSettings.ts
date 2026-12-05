@@ -11,6 +11,8 @@ export interface WatchSettings {
   vib: boolean;
   /** Approval chime: 0 off, 1 low, 2 medium, 3 high. */
   snd: number;
+  /** Minutes of quiet before the screen dims; 0 = never. */
+  dim: number;
   /** "PC only": approvals stay on the PC. */
   muted: boolean;
   /** Seconds the watch waits for an approval before handing back to the PC. */
@@ -18,6 +20,7 @@ export interface WatchSettings {
 }
 
 export const TIMEOUT_CHOICES = [15, 30, 60] as const;
+export const DIM_CHOICES = [0, 5, 15, 30] as const;
 
 export class WatchSettingsStore {
   private value: WatchSettings;
@@ -26,7 +29,7 @@ export class WatchSettingsStore {
     private readonly file: string | null,
     defaults: Partial<WatchSettings> = {}
   ) {
-    this.value = { bright: 3, vib: true, snd: 3, muted: false, timeout: 30, ...defaults };
+    this.value = { bright: 3, vib: true, snd: 3, dim: 5, muted: false, timeout: 30, ...defaults };
     if (file && fs.existsSync(file)) {
       try {
         const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
@@ -71,6 +74,10 @@ export class WatchSettingsStore {
       case "muted":
         if (num !== 0 && num !== 1) return false;
         this.value[key] = num === 1;
+        return true;
+      case "dim":
+        if (!(DIM_CHOICES as readonly number[]).includes(num)) return false;
+        this.value.dim = num;
         return true;
       case "timeout":
         if (!(TIMEOUT_CHOICES as readonly number[]).includes(num)) return false;

@@ -396,7 +396,7 @@ export class SerialManager {
       tz: getLocalTzOffsetSeconds(),
       project: this.callbacks.getProject(),
       muted: s.muted,
-      cfg: { bright: s.bright, vib: s.vib, snd: s.snd, timeout: s.timeout },
+      cfg: { bright: s.bright, vib: s.vib, snd: s.snd, dim: s.dim, timeout: s.timeout },
     };
     this.send(tick);
   }

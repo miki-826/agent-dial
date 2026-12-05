@@ -129,6 +129,8 @@ static void handle_line(char *line)
             m.cfg_snd = cJSON_IsNumber(sn) && sn->valuedouble >= 0 && sn->valuedouble <= 3 ? (int)sn->valuedouble
                         : cJSON_IsFalse(sn) ? 0 : 3;
             m.cfg_timeout = cJSON_IsNumber(to) ? (int)to->valuedouble : 30;
+            const cJSON *dm = cJSON_GetObjectItemCaseSensitive(cfg, "dim");
+            m.cfg_dim = cJSON_IsNumber(dm) && dm->valuedouble >= 0 && dm->valuedouble <= 120 ? (int)dm->valuedouble : 5;
         }
     } else if (strcmp(type->valuestring, "state") == 0) {
         m.type = MSG_STATE;
