@@ -65,7 +65,9 @@
 
 ### 6.1 Claude Code Hooks（`~/.claude/settings.json`）
 
-`node <ABS>/hooks/relay.mjs <EventName>` を `UserPromptSubmit`(timeout 5), `PreToolUse`(timeout 5), `PermissionRequest`(timeout 60), `PostToolUse`(timeout 5), `Stop`(5), `Notification`(5) に登録する。
+`node <ABS>/hooks/relay.mjs <EventName>` を `UserPromptSubmit`(timeout 5), `PreToolUse`(timeout 5), `PermissionRequest`(timeout 60), `PostToolUse`(timeout 5), `Stop`(5), `Notification`(5), `SessionEnd`(5) に登録する。
+
+終了判定：`Stop` で DONE。Esc 中断では `Stop` が来ないため、`Notification` の `idle_prompt`（入力待ち）と `SessionEnd` でも IDLE に戻す。承認カードは回答後、承認前の状態（待機中なら IDLE）へ戻る。THINKING の上限は5分。
 
 PreToolUse は危険操作（モードA）のときだけ `permissionDecision: "ask"` を返し、自動許可設定があってもPCで確認させる。それ以外は空出力。
 

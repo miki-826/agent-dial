@@ -20,7 +20,7 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 
 #define HEARTBEAT_US (5 * 1000000LL)
 #define WORK_QUIET_US (10 * 1000000LL)       /* WORKING -> THINKING with no events */
-#define THINK_MAX_US (10 * 60 * 1000000LL)   /* THINKING -> IDLE at the latest */
+#define THINK_MAX_US (5 * 60 * 1000000LL)    /* THINKING -> IDLE at the latest */
 #define DONE_US (5 * 1000000LL)
 #define DIM_AFTER_US (5 * 60 * 1000000LL)
 #define SHIFT_EVERY_US (60 * 1000000LL)
@@ -184,8 +184,11 @@ static void approval_finish(const char *decision)
     if (s_req_id[0]) {
         proto_send_approval(s_req_id, decision);
     }
-    enter(ST_WORKING);
-    lv_label_set_text(s_title, strcmp(decision, "allow") == 0 ? "Allowed" : "Denied");
+    /* Back to what was on before the card: a request that arrived while
+     * resting doesn't leave the critter running with nothing going on. */
+    bool busy = s_before_approval == ST_WORKING || s_before_approval == ST_THINKING;
+    enter(busy ? ST_WORKING : ST_IDLE);
+    if (busy) lv_label_set_text(s_title, strcmp(decision, "allow") == 0 ? "Allowed" : "Denied");
 }
 
 static void on_msg(const proto_msg_t *m)

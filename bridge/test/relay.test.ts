@@ -316,6 +316,21 @@ describe("hooks/relay.mjs", () => {
         state: "ALERT",
         detail: "Needs input",
       });
+
+      // Idle prompt (also sent after an Esc interrupt) -> rest, not alert
+      await runRelay(
+        "Notification",
+        JSON.stringify({
+          message: "Claude is waiting for your input",
+          notification_type: "idle_prompt",
+        }),
+        port
+      );
+      assert.deepEqual(sent[sent.length - 1], { type: "state", state: "IDLE" });
+
+      // Claude Code closed -> rest
+      await runRelay("SessionEnd", JSON.stringify({ reason: "exit" }), port);
+      assert.deepEqual(sent[sent.length - 1], { type: "state", state: "IDLE" });
     } finally {
       await server.stop();
     }

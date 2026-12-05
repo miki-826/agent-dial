@@ -242,8 +242,31 @@ export class BridgeHttpServer {
         return;
       }
 
+      case "SessionEnd": {
+        console.log(`[hook] SessionEnd (project=${project || "-"})`);
+        this.progress.reset();
+        this.emitState({ type: "state", state: "IDLE" });
+        this.sendEmpty(res);
+        return;
+      }
+
       case "Notification": {
         const detail = collapseWhitespace(String(payload.message ?? ""));
+        const kind = String(payload.notification_type ?? "");
+        // "Claude is waiting for your input": the turn is over (also after an
+        // Esc interrupt, which sends no Stop), so rest instead of alerting.
+        if (kind === "idle_prompt" || /waiting for your input/i.test(detail)) {
+          console.log(`[hook] Notification idle → IDLE`);
+          this.progress.reset();
+          this.emitState({ type: "state", state: "IDLE" });
+          this.sendEmpty(res);
+          return;
+        }
+        // The watch is already showing this permission request.
+        if (kind === "permission_prompt" && this.approvalQueue.size > 0) {
+          this.sendEmpty(res);
+          return;
+        }
         console.log(`[hook] Notification detail="${truncateForLog(detail)}"`);
         this.emitState({
           type: "state",
