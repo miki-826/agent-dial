@@ -1,0 +1,11 @@
+# build outputs
+bridge/node_modules/
+bridge/dist/
+bridge/bridge.log
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig.old
+# local agent state
+.omc/
+**/.omc/
+bridge/src/*.js

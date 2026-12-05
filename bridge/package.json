@@ -1,0 +1,22 @@
+{
+  "name": "claude-watch-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./dist/*"
+  },
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.test.json",
+    "start": "node dist/index.js",
+    "mock": "node dist/index.js --mock",
+    "test": "npm run build && node --test \"dist/test/*.test.js\""
+  },
+  "dependencies": {
+    "serialport": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "port": "auto",
+  "baudRate": 115200,
+  "dtr": false,
+  "rts": false,
+  "dangerMode": "A",
+  "approvalTimeoutSec": 30,
+  "autoTools": [
+    "Read",
+    "Glob",
+    "Grep",
+    "LS",
+    "TodoRead",
+    "TodoWrite",
+    "WebSearch",
+    "WebFetch",
+    "NotebookRead",
+    "Task",
+    "Agent",
+    "ToolSearch",
+    "Skill"
+  ],
+  "approveTools": [
+    "Bash",
+    "PowerShell",
+    "Edit",
+    "Write",
+    "MultiEdit",
+    "NotebookEdit"
+  ],
+  "approveMcpPrefix": "mcp__",
+  "dangerPatterns": [
+    "rm\\s+-[a-zA-Z]*r[a-zA-Z]*f|rm\\s+-[a-zA-Z]*f[a-zA-Z]*r",
+    "git\\s+push\\b.*(--force|-f\\b)",
+    "git\\s+reset\\s+--hard",
+    "chmod\\s+(-R\\s+)?777",
+    "(curl|wget)[^|]*\\|\\s*(ba|z)?sh",
+    "Remove-Item.*-Recurse.*-Force|Remove-Item.*-Force.*-Recurse",
+    "format\\s+[a-zA-Z]:",
+    "mkfs",
+    "dd\\s+if="
+  ],
+  "dangerPaths": [
+    "\\.env($|\\.)",
+    "^/etc/",
+    "^C:\\\\Windows\\\\",
+    "\\.ssh[\\\\/]",
+    "\\.aws[\\\\/]"
+  ]
+}
