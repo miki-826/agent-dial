@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "scene.h"
+#include "sound.h"
 #include "protocol.h"
 
 LV_FONT_DECLARE(muse_font_cjk_16)
@@ -28,7 +29,7 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 /* Input arriving this soon after an approval appears belongs to the previous
  * screen (a finger still on the key, release bounce) and is ignored. */
 #define APPROVAL_GUARD_MS 500
-#define BRIGHT 0xA0
+static const uint8_t BRIGHT_LEVELS[4] = { 0x30, 0x60, 0xA0, 0xF0 };
 #define DIM 0x28
 
 typedef enum { ST_IDLE, ST_THINKING, ST_WORKING, ST_APPROVAL, ST_DONE, ST_ALERT, ST_DETACHED } state_t;
@@ -48,7 +49,20 @@ static int64_t s_hold_from_ms = -1;     /* danger: when the allow press began */
 /* pomodoro */
 static int64_t s_pomo_until_us;
 /* burn-in */
-static uint8_t s_bright = BRIGHT;
+static uint8_t s_bright = 0xA0;
+/* menu settings (stored on the PC, echoed in every tick) */
+static int s_cfg_bright = 3, s_cfg_timeout = 30;
+static bool s_cfg_vib = true;
+static int s_cfg_snd = 3;   /* 0 off, 1-3 */
+static const int SND_VOLUME[4] = { 0, 70, 82, 95 };
+static const char *const SND_NAMES[4] = { "オフ", "小", "中", "大" };
+static int64_t s_cfg_local_us = -10000000;   /* last change made here */
+#define BRIGHT (BRIGHT_LEVELS[s_cfg_bright - 1])
+/* menu */
+static lv_obj_t *s_menu, *s_panel;
+static lv_obj_t *s_menu_val[6];
+static bool s_menu_open;
+static uint32_t s_frame;
 static int64_t s_last_shift_us;
 static int s_shift_x, s_shift_y;
 /* scene */
@@ -70,6 +84,11 @@ static const uint16_t VIB_DANGER[] = { 250, 100, 250, 100, 250, 100, 250 };
 static const uint16_t VIB_DONE[] = { 90 };
 static const uint16_t VIB_ALERT[] = { 60 };
 static const uint16_t VIB_POMO[] = { 200, 150, 200, 150, 200 };
+
+static void buzz(const uint16_t *steps, int n)
+{
+    if (s_cfg_vib) board_vibrate(steps, n);
+}
 
 /* ---- widgets ---- */
 
@@ -106,8 +125,28 @@ static void wake_screen(void)
 
 /* ---- state changes ---- */
 
+static void layout(bool approval)
+{
+    if (approval) {
+        lv_obj_set_size(s_panel, 310, 92);
+        lv_obj_align(s_panel, LV_ALIGN_CENTER, 0, 66);
+        lv_obj_align(s_title, LV_ALIGN_CENTER, 0, -26);
+        lv_obj_align(s_detail, LV_ALIGN_CENTER, 0, 16);
+        lv_obj_set_height(s_detail, 44);
+        lv_obj_add_flag(s_footer, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_set_size(s_panel, 310, 114);
+        lv_obj_align(s_panel, LV_ALIGN_CENTER, 0, 84);
+        lv_obj_align(s_title, LV_ALIGN_CENTER, 0, -30);
+        lv_obj_align(s_detail, LV_ALIGN_CENTER, 0, 18);
+        lv_obj_set_height(s_detail, 52);
+        lv_obj_remove_flag(s_footer, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 static void show_buttons(bool on)
 {
+    layout(on);
     if (on) {
         lv_obj_remove_flag(s_btn_deny, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_btn_allow, LV_OBJ_FLAG_HIDDEN);
@@ -137,6 +176,9 @@ static void enter(state_t st)
     }
 }
 
+static void menu_show(bool open);
+static void menu_refresh(void);
+
 static void approval_finish(const char *decision)
 {
     if (s_req_id[0]) {
@@ -158,6 +200,19 @@ static void on_msg(const proto_msg_t *m)
         }
         s_muted = m->muted;
         strlcpy(s_project, m->project, sizeof(s_project));
+        if (m->has_cfg && t - s_cfg_local_us > 1500000) {   /* don't undo a change still in flight */
+            bool bright_changed = m->cfg_bright != s_cfg_bright;
+            s_cfg_bright = m->cfg_bright;
+            s_cfg_vib = m->cfg_vib;
+            s_cfg_snd = m->cfg_snd;
+            sound_set_volume(SND_VOLUME[s_cfg_snd]);
+            s_cfg_timeout = m->cfg_timeout;
+            if (bright_changed && s_bright != DIM) {
+                s_bright = BRIGHT;
+                board_set_brightness(s_bright);
+            }
+            menu_refresh();
+        }
         if (s_state == ST_DETACHED) {
             s_ever_connected = true;
             proto_send_ready();
@@ -189,18 +244,20 @@ static void on_msg(const proto_msg_t *m)
             enter(ST_DONE);
             lv_label_set_text(s_title, "Done!");
             lv_label_set_text(s_detail, m->detail[0] ? m->detail : "Task finished");
-            board_vibrate(VIB_DONE, 1);
+            buzz(VIB_DONE, 1);
         } else if (strcmp(m->state, "ALERT") == 0) {
             enter(ST_ALERT);
             lv_label_set_text(s_title, "Claude");
             lv_label_set_text(s_detail, m->detail);
-            board_vibrate(VIB_ALERT, 1);
+            buzz(VIB_ALERT, 1);
             wake_screen();
         } else if (strcmp(m->state, "IDLE") == 0) {
             enter(ST_IDLE);
         }
     } else if (m->type == MSG_APPROVAL_REQ) {
         if (s_state != ST_APPROVAL) s_before_approval = s_state;
+        menu_show(false);
+        if (s_cfg_snd) sound_play_approval(m->danger);
         strlcpy(s_req_id, m->id, sizeof(s_req_id));
         s_req_danger = m->danger;
         s_req_until_us = t + (int64_t)m->timeout * 1000000;
@@ -215,7 +272,7 @@ static void on_msg(const proto_msg_t *m)
         show_buttons(true);
         lv_obj_set_style_border_color(s_root, lv_color_hex(m->danger ? 0xff3b3b : 0xffb020), 0);
         lv_obj_set_style_border_width(s_root, 6, 0);
-        board_vibrate(m->danger ? VIB_DANGER : VIB_APPROVAL, m->danger ? 7 : 3);
+        buzz(m->danger ? VIB_DANGER : VIB_APPROVAL, m->danger ? 7 : 3);
         wake_screen();
     } else if (m->type == MSG_APPROVAL_CANCEL) {
         if (s_state == ST_APPROVAL && strcmp(m->id, s_req_id) == 0) {
@@ -281,6 +338,7 @@ typedef struct {
 static void key_left_press(void)
 {
     wake_screen();
+    if (s_menu_open) { menu_show(false); return; }
     if (approval_guarded()) return;
     if (s_state == ST_APPROVAL) {
         approval_finish("deny");
@@ -295,6 +353,7 @@ static void key_left_press(void)
 static void key_right_press(void)
 {
     wake_screen();
+    if (s_menu_open) { menu_show(false); return; }
     if (approval_guarded()) return;
     if (s_state == ST_APPROVAL) {
         if (!s_req_danger) approval_finish("allow");
@@ -302,7 +361,7 @@ static void key_right_press(void)
         dismiss();
     } else {
         s_pomo_until_us = s_pomo_until_us ? 0 : now_us() + POMODORO_US;
-        board_vibrate(VIB_ALERT, 1);
+        buzz(VIB_ALERT, 1);
     }
 }
 
@@ -345,6 +404,7 @@ static void poll_keys(void)
 
 static void update_scene(void)
 {
+    if (s_menu_open || (s_frame++ & 1)) return;   /* hidden, or every other tick */
     int64_t t = now_us();
     scene_mode_t sm;
     switch (s_state) {
@@ -464,7 +524,7 @@ static void app_tick(lv_timer_t *timer)
         int64_t left = s_pomo_until_us - t;
         if (left <= 0) {
             s_pomo_until_us = 0;
-            board_vibrate(VIB_POMO, 5);
+            buzz(VIB_POMO, 5);
             enter(ST_ALERT);
             lv_label_set_text(s_title, "Pomodoro");
             lv_label_set_text(s_detail, "25 minutes done - take a break");
@@ -498,13 +558,171 @@ static void app_tick(lv_timer_t *timer)
     update_footer();
 }
 
+/* ---- settings menu: swipe right to open; swipe left or a key closes ---- */
+
+enum { MI_BRIGHT, MI_VIB, MI_SND, MI_MUTE, MI_TIMEOUT, MI_POMO, MI_COUNT };
+static const char *const MENU_NAMES[MI_COUNT] = {
+    "明るさ", "振動", "承認の音", "承認先", "待ち時間", "ポモドーロ",
+};
+
+static void menu_refresh(void)
+{
+    if (!s_menu) return;
+    char b[32];
+    snprintf(b, sizeof(b), "%d / 4", s_cfg_bright);
+    lv_label_set_text(s_menu_val[MI_BRIGHT], b);
+    lv_label_set_text(s_menu_val[MI_VIB], s_cfg_vib ? "オン" : "オフ");
+    lv_label_set_text(s_menu_val[MI_SND], SND_NAMES[s_cfg_snd]);
+    lv_label_set_text(s_menu_val[MI_MUTE], s_muted ? "PCのみ" : "時計");
+    snprintf(b, sizeof(b), "%d秒", s_cfg_timeout);
+    lv_label_set_text(s_menu_val[MI_TIMEOUT], b);
+    if (s_pomo_until_us) {
+        int64_t left = (s_pomo_until_us - now_us()) / 1000000;
+        if (left < 0) left = 0;
+        snprintf(b, sizeof(b), "%02d:%02d 停止", (int)(left / 60), (int)(left % 60));
+    } else {
+        snprintf(b, sizeof(b), "25分 開始");
+    }
+    lv_label_set_text(s_menu_val[MI_POMO], b);
+}
+
+static void menu_anim_x(void *obj, int32_t v)
+{
+    lv_obj_set_x(obj, v);
+}
+
+static void menu_anim_done(lv_anim_t *a)
+{
+    (void)a;
+    if (!s_menu_open) lv_obj_add_flag(s_menu, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void menu_show(bool open)
+{
+    if (!s_menu || open == s_menu_open) return;
+    if (open && s_state == ST_APPROVAL) return;   /* the approval card wins */
+    s_menu_open = open;
+    menu_refresh();
+    if (open) lv_obj_remove_flag(s_menu, LV_OBJ_FLAG_HIDDEN);
+    lv_anim_delete(s_menu, menu_anim_x);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_menu);
+    lv_anim_set_exec_cb(&a, menu_anim_x);
+    lv_anim_set_values(&a, lv_obj_get_x(s_menu), open ? 0 : -BOARD_RES);
+    lv_anim_set_duration(&a, 220);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_completed_cb(&a, menu_anim_done);
+    lv_anim_start(&a);
+}
+
+static void on_menu_row(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    wake_screen();
+    s_cfg_local_us = now_us();
+    switch (i) {
+    case MI_BRIGHT:
+        s_cfg_bright = s_cfg_bright % 4 + 1;
+        s_bright = BRIGHT;
+        board_set_brightness(s_bright);
+        proto_send_set("bright", s_cfg_bright);
+        break;
+    case MI_VIB:
+        s_cfg_vib = !s_cfg_vib;
+        proto_send_set("vib", s_cfg_vib);
+        buzz(VIB_ALERT, 1);
+        break;
+    case MI_SND:
+        s_cfg_snd = (s_cfg_snd + 1) % 4;
+        sound_set_volume(SND_VOLUME[s_cfg_snd]);
+        proto_send_set("snd", s_cfg_snd);
+        if (s_cfg_snd) sound_play_approval(false);   /* preview */
+        break;
+    case MI_MUTE:
+        s_muted = !s_muted;   /* shown at once; the next tick confirms */
+        proto_send_action("toggle_mute");
+        break;
+    case MI_TIMEOUT:
+        s_cfg_timeout = s_cfg_timeout == 15 ? 30 : s_cfg_timeout == 30 ? 60 : 15;
+        proto_send_set("timeout", s_cfg_timeout);
+        break;
+    case MI_POMO:
+        s_pomo_until_us = s_pomo_until_us ? 0 : now_us() + POMODORO_US;
+        break;
+    }
+    menu_refresh();
+}
+
+static void on_gesture(lv_event_t *e)
+{
+    (void)e;
+    lv_indev_t *in = lv_indev_active();
+    if (!in) return;
+    lv_dir_t d = lv_indev_get_gesture_dir(in);
+    if (d == LV_DIR_RIGHT && !s_menu_open) {
+        wake_screen();
+        menu_show(true);
+        lv_indev_wait_release(in);   /* no click from this touch */
+    } else if (d == LV_DIR_LEFT && s_menu_open) {
+        wake_screen();
+        menu_show(false);
+        lv_indev_wait_release(in);
+    }
+}
+
+static void build_menu(lv_obj_t *scr)
+{
+    s_menu = lv_obj_create(scr);
+    lv_obj_set_size(s_menu, BOARD_RES, BOARD_RES);
+    lv_obj_set_pos(s_menu, -BOARD_RES, 0);
+    lv_obj_set_style_radius(s_menu, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_menu, lv_color_hex(0x0e0e14), 0);
+    lv_obj_set_style_bg_opa(s_menu, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_menu, 0, 0);
+    lv_obj_set_style_pad_all(s_menu, 0, 0);
+    lv_obj_remove_flag(s_menu, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_menu, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(s_menu, on_gesture, LV_EVENT_GESTURE, NULL);
+
+    lv_obj_t *title = label(s_menu, &s_font20, 0xD97757, -172);
+    lv_label_set_text(title, "設定");
+    for (int i = 0; i < MI_COUNT; i++) {
+        lv_obj_t *row = lv_obj_create(s_menu);
+        lv_obj_set_size(row, 280, 44);
+        lv_obj_align(row, LV_ALIGN_CENTER, 0, -120 + i * 50);
+        lv_obj_set_style_radius(row, 22, 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(0x24242e), 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(0x3a3a48), LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(row, 0, 0);
+        lv_obj_set_style_pad_hor(row, 18, 0);
+        lv_obj_set_style_pad_ver(row, 0, 0);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_add_event_cb(row, on_menu_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *n = lv_label_create(row);
+        lv_obj_set_style_text_font(n, &s_font20, 0);
+        lv_obj_set_style_text_color(n, lv_color_white(), 0);
+        lv_label_set_text(n, MENU_NAMES[i]);
+        lv_obj_align(n, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_t *v = lv_label_create(row);
+        lv_obj_set_style_text_font(v, &s_font20, 0);
+        lv_obj_set_style_text_color(v, lv_color_hex(0xD97757), 0);
+        lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+        s_menu_val[i] = v;
+    }
+    lv_obj_t *hint = label(s_menu, &s_font14, 0x8a8aa0, 178);
+    lv_label_set_text(hint, LV_SYMBOL_LEFT " スワイプで戻る");
+    menu_refresh();
+}
+
 static lv_obj_t *button(const char *text, int x, uint32_t color, lv_event_cb_t cb, lv_obj_t **label_out)
 {
     lv_obj_t *b = lv_button_create(s_root);
-    lv_obj_set_size(b, 130, 58);
-    lv_obj_align(b, LV_ALIGN_CENTER, x, 150);
+    lv_obj_set_size(b, 118, 50);
+    lv_obj_align(b, LV_ALIGN_CENTER, x, 140);
     lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(b, 29, 0);
+    lv_obj_set_style_radius(b, 25, 0);
     lv_obj_t *l = lv_label_create(b);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
     lv_label_set_text(l, text);
@@ -527,6 +745,16 @@ void ui_start(QueueHandle_t msgs)
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr, on_screen_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(scr, on_gesture, LV_EVENT_GESTURE, NULL);
+
+    /* The scene fills the whole panel; the clock and text float over it. */
+    s_av_buf = heap_caps_malloc(SCENE_W * SCENE_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    assert(s_av_buf);
+    memset(s_av_buf, 0, SCENE_W * SCENE_H * 2);
+    s_canvas = lv_canvas_create(scr);
+    lv_canvas_set_buffer(s_canvas, s_av_buf, SCENE_W, SCENE_H, LV_COLOR_FORMAT_RGB565);
+    lv_obj_center(s_canvas);
+    lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
 
     /* Everything sits in one full-screen, round container that drifts a few pixels. */
     s_root = lv_obj_create(scr);
@@ -547,36 +775,49 @@ void ui_start(QueueHandle_t msgs)
     lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_arc_width(s_ring, 8, LV_PART_MAIN);
     lv_obj_set_style_arc_width(s_ring, 8, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(s_ring, lv_color_hex(0x1a1a24), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_ring, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(s_ring, LV_OPA_40, LV_PART_MAIN);
     lv_obj_add_flag(s_ring, LV_OBJ_FLAG_HIDDEN);
 
-    s_clock = label(s_root, &lv_font_montserrat_48, 0xffffff, -160);
+    s_clock = label(s_root, &lv_font_montserrat_48, 0xffffff, -165);
+    lv_obj_set_style_bg_color(s_clock, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_clock, LV_OPA_40, 0);
+    lv_obj_set_style_radius(s_clock, 22, 0);
+    lv_obj_set_style_pad_hor(s_clock, 16, 0);
 
-    s_av_buf = heap_caps_malloc(SCENE_W * SCENE_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    assert(s_av_buf);
-    memset(s_av_buf, 0, SCENE_W * SCENE_H * 2);
-    s_canvas = lv_canvas_create(s_root);
-    lv_canvas_set_buffer(s_canvas, s_av_buf, SCENE_W, SCENE_H, LV_COLOR_FORMAT_RGB565);
-    lv_obj_set_style_radius(s_canvas, 28, 0);
-    lv_obj_set_style_clip_corner(s_canvas, true, 0);
-    lv_obj_align(s_canvas, LV_ALIGN_CENTER, 0, -48);
-    lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
+    /* Translucent panel for the text, kept inside the ring. */
+    s_panel = lv_obj_create(s_root);
+    lv_obj_set_style_bg_color(s_panel, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_panel, LV_OPA_50, 0);
+    lv_obj_set_style_radius(s_panel, 24, 0);
+    lv_obj_set_style_border_width(s_panel, 0, 0);
+    lv_obj_set_style_pad_all(s_panel, 0, 0);
+    lv_obj_remove_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(s_panel, LV_OBJ_FLAG_CLICKABLE);
 
-    s_title = label(s_root, &lv_font_montserrat_28, 0xffffff, 52);
-    lv_obj_set_width(s_title, 340);
+
+    s_title = label(s_panel, &lv_font_montserrat_28, 0xffffff, -30);
+    lv_obj_set_width(s_title, 290);
     lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
 
-    s_detail = label(s_root, &s_font20, 0xc8c8d8, 96);
-    lv_obj_set_width(s_detail, 330);
+    s_detail = label(s_panel, &s_font20, 0xdcdce8, 18);
+    lv_obj_set_width(s_detail, 290);
     lv_obj_set_height(s_detail, 52);
     lv_label_set_long_mode(s_detail, LV_LABEL_LONG_DOT);
 
-    s_footer = label(s_root, &s_font14, 0x8a8aa0, 190);
-    lv_obj_set_width(s_footer, 260);
+    s_footer = label(s_root, &s_font14, 0xc0c0d0, 178);
+    lv_obj_set_width(s_footer, 200);
+    lv_obj_set_style_bg_color(s_footer, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_footer, LV_OPA_40, 0);
+    lv_obj_set_style_radius(s_footer, 10, 0);
+    lv_obj_set_style_pad_ver(s_footer, 2, 0);
     lv_label_set_long_mode(s_footer, LV_LABEL_LONG_DOT);
 
-    s_btn_deny = button("Deny", -80, 0x5a5a6a, on_deny, NULL);
-    s_btn_allow = button("Allow", 80, 0x2e9d5b, on_allow, &s_allow_label);
+    s_btn_deny = button("Deny", -66, 0x5a5a6a, on_deny, NULL);
+    s_btn_allow = button("Allow", 66, 0x2e9d5b, on_allow, &s_allow_label);
+
+    layout(false);
+    build_menu(scr);
 
     s_last_input_us = now_us();
     enter(ST_DETACHED);

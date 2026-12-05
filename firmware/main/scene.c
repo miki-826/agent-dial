@@ -11,6 +11,10 @@
 #define C_EYE RGB(0x1A1414)
 #define C_WHITE RGB(0xFFFFFF)
 
+#define HORIZON 58   /* first ground row */
+#define FEET 62      /* critter's feet row */
+#define CK 2         /* critter drawn at 2x */
+
 static uint16_t s_fb[SCENE_LH][SCENE_LW];
 
 /* ---- primitives ---- */
@@ -50,70 +54,74 @@ static uint32_t hash(int v)
     return h;
 }
 
-/* 3x5 glyphs, one row per byte (bit 2 = left) */
+/* 3x5 glyphs, one row per byte (bit 2 = left), drawn at scale k */
 static const uint8_t G_Q[5] = { 0x7, 0x1, 0x3, 0x0, 0x2 };   /* ? */
 static const uint8_t G_X[5] = { 0x2, 0x2, 0x2, 0x0, 0x2 };   /* ! */
 static const uint8_t G_Z[3] = { 0x7, 0x2, 0x7 };             /* z (3x3) */
 
-static void glyph(const uint8_t *rows, int n, int x, int y, uint16_t c)
+static void glyph(const uint8_t *rows, int n, int x, int y, int k, uint16_t c)
 {
     for (int j = 0; j < n; j++)
         for (int i = 0; i < 3; i++)
-            if (rows[j] & (4 >> i)) px(x + i, y + j, c);
+            if (rows[j] & (4 >> i)) rect(x + i * k, y + j * k, k, k, c);
 }
 
 /* ---- the critter ----
- * A 12x7 orange body, little arms, four legs. bottom = feet row. */
+ * Local grid 14 x 9: body 12x7 at (1,0), arms at columns 0 and 13, legs in
+ * rows 7-8. Drawn at CK x. (ox, bottom) = left edge, feet row. */
 
 typedef enum { EYES_SIDE, EYES_FRONT, EYES_CLOSED, EYES_HAPPY } eyes_t;
 typedef enum { LEGS_STAND, LEGS_RUN_A, LEGS_RUN_B, LEGS_NONE } legs_t;
 
-static void critter(int bx, int bottom, eyes_t eyes, legs_t legs, bool arms_up)
+static int s_ox, s_oy;
+static void cp(int x, int y, int w, int h, uint16_t c)
 {
-    int by = bottom - (legs == LEGS_NONE ? 7 : 9);
-    rect(bx, by, 12, 7, C_ORANGE);
-    rect(bx, by + 6, 12, 1, C_ORANGE_D);   /* a hint of shade underneath */
+    rect(s_ox + x * CK, s_oy + y * CK, w * CK, h * CK, c);
+}
+
+static void critter(int ox, int bottom, eyes_t eyes, legs_t legs, bool arms_up)
+{
+    s_ox = ox;
+    s_oy = bottom - (legs == LEGS_NONE ? 7 : 9) * CK;
+    cp(1, 0, 12, 7, C_ORANGE);
+    cp(1, 6, 12, 1, C_ORANGE_D);   /* a hint of shade underneath */
     if (arms_up) {
-        rect(bx - 1, by - 1, 1, 2, C_ORANGE);
-        rect(bx + 12, by - 1, 1, 2, C_ORANGE);
+        cp(0, -1, 1, 2, C_ORANGE);
+        cp(13, -1, 1, 2, C_ORANGE);
     } else {
-        rect(bx - 1, by + 3, 1, 2, C_ORANGE);
-        rect(bx + 12, by + 3, 1, 2, C_ORANGE);
+        cp(0, 3, 1, 2, C_ORANGE);
+        cp(13, 3, 1, 2, C_ORANGE);
     }
     switch (eyes) {
     case EYES_SIDE:
-        rect(bx + 6, by + 2, 1, 2, C_EYE);
-        rect(bx + 9, by + 2, 1, 2, C_EYE);
+        cp(7, 2, 1, 2, C_EYE);
+        cp(10, 2, 1, 2, C_EYE);
         break;
     case EYES_FRONT:
-        rect(bx + 3, by + 2, 1, 2, C_EYE);
-        rect(bx + 8, by + 2, 1, 2, C_EYE);
+        cp(4, 2, 1, 2, C_EYE);
+        cp(9, 2, 1, 2, C_EYE);
         break;
     case EYES_CLOSED:
-        rect(bx + 2, by + 3, 2, 1, C_EYE);
-        rect(bx + 8, by + 3, 2, 1, C_EYE);
+        cp(3, 3, 2, 1, C_EYE);
+        cp(9, 3, 2, 1, C_EYE);
         break;
     case EYES_HAPPY:
-        px(bx + 2, by + 3, C_EYE); px(bx + 3, by + 2, C_EYE); px(bx + 4, by + 3, C_EYE);
-        px(bx + 7, by + 3, C_EYE); px(bx + 8, by + 2, C_EYE); px(bx + 9, by + 3, C_EYE);
+        cp(3, 3, 1, 1, C_EYE); cp(4, 2, 1, 1, C_EYE); cp(5, 3, 1, 1, C_EYE);
+        cp(8, 3, 1, 1, C_EYE); cp(9, 2, 1, 1, C_EYE); cp(10, 3, 1, 1, C_EYE);
         break;
     }
-    int ly = by + 7;
     switch (legs) {
     case LEGS_STAND:
-        for (int i = 0; i < 4; i++) rect(bx + (int[]){ 1, 3, 8, 10 }[i], ly, 1, 2, C_ORANGE);
+        cp(2, 7, 1, 2, C_ORANGE); cp(4, 7, 1, 2, C_ORANGE);
+        cp(9, 7, 1, 2, C_ORANGE); cp(11, 7, 1, 2, C_ORANGE);
         break;
-    case LEGS_RUN_A:   /* front/back pair reaching, the others tucked */
-        rect(bx + 0, ly, 1, 2, C_ORANGE);
-        rect(bx + 7, ly, 1, 2, C_ORANGE);
-        rect(bx + 3, ly, 1, 1, C_ORANGE);
-        rect(bx + 10, ly, 1, 1, C_ORANGE);
+    case LEGS_RUN_A:   /* one pair reaching, the other tucked */
+        cp(1, 7, 1, 2, C_ORANGE); cp(8, 7, 1, 2, C_ORANGE);
+        cp(4, 7, 1, 1, C_ORANGE); cp(11, 7, 1, 1, C_ORANGE);
         break;
     case LEGS_RUN_B:
-        rect(bx + 2, ly, 1, 1, C_ORANGE);
-        rect(bx + 9, ly, 1, 1, C_ORANGE);
-        rect(bx + 4, ly, 1, 2, C_ORANGE);
-        rect(bx + 11, ly, 1, 2, C_ORANGE);
+        cp(3, 7, 1, 1, C_ORANGE); cp(10, 7, 1, 1, C_ORANGE);
+        cp(5, 7, 1, 2, C_ORANGE); cp(12, 7, 1, 2, C_ORANGE);
         break;
     case LEGS_NONE:
         break;
@@ -125,47 +133,54 @@ static void critter(int bx, int bottom, eyes_t eyes, legs_t legs, bool arms_up)
 static void meadow(float t, float speed)
 {
     /* sky */
-    for (int y = 0; y < 30; y++) rect(0, y, SCENE_LW, 1, mix(0x6EC1FF, 0xD2F0FF, y, 29));
-    disc(66, 7, 4, RGB(0xFFE07A));
+    for (int y = 0; y < HORIZON; y++) rect(0, y, SCENE_LW, 1, mix(0x5DB6FF, 0xD2F0FF, y, HORIZON - 1));
+    disc(94, 30, 6, RGB(0xFFE07A));
+    disc(94, 30, 4, RGB(0xFFF0A8));
     /* clouds drift on their own, a little faster when running */
     float cx = t * (1.5f + speed * 0.05f);
-    for (int k = 0; k < 3; k++) {
-        int x = 100 - (int)fmodf(cx + k * 37.0f, 120.0f) - 10;
-        int y = 4 + k * 5 % 9;
-        rect(x, y, 9, 2, C_WHITE);
-        rect(x + 2, y - 1, 5, 1, C_WHITE);
+    for (int k = 0; k < 4; k++) {
+        int x = 140 - (int)fmodf(cx + k * 41.0f, 164.0f) - 20;
+        int y = 12 + (k * 11) % 26;
+        rect(x, y, 13, 3, C_WHITE);
+        rect(x + 3, y - 2, 7, 2, C_WHITE);
     }
-    /* far hills */
+    /* far hills, then a hedge line, each scrolling slower than the ground */
     float hx = t * speed * 0.25f;
     for (int x = 0; x < SCENE_LW; x++) {
         float w = (float)x + hx;
-        int h = 4 + (int)(3.0f * sinf(w * 0.11f) + 2.0f * sinf(w * 0.047f + 1.0f));
-        rect(x, 30 - h, 1, h, RGB(0x8ACB7E));
+        int h = 7 + (int)(4.0f * sinf(w * 0.09f) + 3.0f * sinf(w * 0.037f + 1.0f));
+        rect(x, HORIZON - h, 1, h, RGB(0x8ACB7E));
     }
-    /* near hedge line */
     float nx = t * speed * 0.55f;
     for (int x = 0; x < SCENE_LW; x++) {
         int w = x + (int)nx;
-        int h = 1 + (int)(hash(w / 3) % 3);
-        rect(x, 30 - h, 1, h, RGB(0x63A85A));
+        int h = 2 + (int)(hash(w / 3) % 3);
+        rect(x, HORIZON - h, 1, h, RGB(0x63A85A));
     }
-    /* ground: mowing stripes and flowers scroll at full speed */
+    /* ground: mowing stripes, a dirt path and flowers, at full speed */
     int g = (int)(t * speed);
-    for (int y = 30; y < SCENE_LH; y++) {
+    for (int y = HORIZON; y < SCENE_LH; y++) {
         for (int x = 0; x < SCENE_LW; x++) {
             int w = x + g;
-            bool stripe = ((w + (y - 30) * 2) / 6) % 2;
+            bool stripe = ((w + (y - HORIZON) * 2) / 8) % 2;
             uint16_t c = stripe ? RGB(0x5DBA4B) : RGB(0x54AD43);
-            if (y == 30 && (hash(w) & 3) == 0) c = RGB(0x3E8E34);   /* grass tips */
+            if (y == HORIZON && (hash(w) & 3) == 0) c = RGB(0x3E8E34);   /* grass tips */
             s_fb[y][x] = c;
         }
+    }
+    rect(0, FEET - 2, SCENE_LW, 5, RGB(0xC9A66B));
+    for (int x = 0; x < SCENE_LW; x++) {
+        int w = x + g;
+        uint32_t h = hash(w * 5 + 1);
+        if (h % 9 == 0) px(x, FEET - 2 + (int)(h >> 9) % 5, RGB(0xA88550));   /* pebbles */
     }
     for (int x = 0; x < SCENE_LW; x++) {
         int w = x + g;
         uint32_t h = hash(w * 7 + 3);
-        if (h % 23 == 0) px(x, 32 + (int)(h >> 8) % 7, RGB(0xFFFFFF));
-        else if (h % 29 == 0) px(x, 32 + (int)(h >> 8) % 7, RGB(0xFFD54F));
-        else if (h % 37 == 0) px(x, 32 + (int)(h >> 8) % 7, RGB(0xFF8AB0));
+        int y = FEET + 4 + (int)(h >> 8) % (SCENE_LH - FEET - 6);
+        if (h % 19 == 0) px(x, y, RGB(0xFFFFFF));
+        else if (h % 23 == 0) px(x, y, RGB(0xFFD54F));
+        else if (h % 31 == 0) px(x, y, RGB(0xFF8AB0));
     }
 }
 
@@ -175,55 +190,51 @@ static void home(int hour, bool dark)
 {
     bool night = hour < 6 || hour >= 18 || dark;
     /* wall with soft stripes */
-    for (int y = 0; y < 30; y++)
-        for (int x = 0; x < SCENE_LW; x++) s_fb[y][x] = (x / 4) % 2 ? RGB(0x4E3858) : RGB(0x47324F);
-    rect(0, 28, SCENE_LW, 2, RGB(0x2F2136));   /* skirting */
+    for (int y = 0; y < HORIZON + 2; y++)
+        for (int x = 0; x < SCENE_LW; x++) s_fb[y][x] = (x / 5) % 2 ? RGB(0x4E3858) : RGB(0x47324F);
+    rect(0, HORIZON, SCENE_LW, 2, RGB(0x2F2136));   /* skirting */
     /* floor planks */
-    for (int y = 30; y < SCENE_LH; y++)
+    for (int y = HORIZON + 2; y < SCENE_LH; y++)
         for (int x = 0; x < SCENE_LW; x++) {
-            int row = (y - 30) / 3;
-            bool seam = (y - 30) % 3 == 2 || ((x + row * 9) % 18) == 0;
+            int row = (y - HORIZON - 2) / 4;
+            bool seam = (y - HORIZON - 2) % 4 == 3 || ((x + row * 11) % 22) == 0;
             s_fb[y][x] = seam ? RGB(0x6C4530) : RGB(0x8C5C3C);
         }
     /* window */
-    rect(5, 5, 20, 16, RGB(0x2A1E30));
-    rect(6, 6, 18, 14, night ? RGB(0x1C2650) : RGB(0x9AD6FF));
+    rect(10, 26, 28, 24, RGB(0x2A1E30));
+    rect(11, 27, 26, 22, night ? RGB(0x1C2650) : RGB(0x9AD6FF));
     if (night) {
-        disc(19, 10, 2, RGB(0xF7EFC0));
-        px(9, 8, C_WHITE); px(13, 15, C_WHITE); px(22, 17, C_WHITE); px(8, 17, RGB(0xC8D0FF));
+        disc(29, 33, 3, RGB(0xF7EFC0));
+        px(15, 30, C_WHITE); px(20, 42, C_WHITE); px(33, 45, C_WHITE); px(14, 45, RGB(0xC8D0FF));
     } else {
-        rect(8, 9, 6, 2, C_WHITE);
-        rect(9, 8, 3, 1, C_WHITE);
-        rect(6, 17, 18, 3, RGB(0x7CC46F));
+        rect(14, 32, 8, 2, C_WHITE);
+        rect(16, 31, 4, 1, C_WHITE);
+        rect(11, 44, 26, 5, RGB(0x7CC46F));
     }
-    rect(14, 6, 1, 14, RGB(0x2A1E30));
-    rect(6, 12, 18, 1, RGB(0x2A1E30));
+    rect(23, 27, 1, 22, RGB(0x2A1E30));
+    rect(11, 37, 26, 1, RGB(0x2A1E30));
     /* picture frame */
-    rect(50, 6, 12, 9, RGB(0xC9A45C));
-    rect(51, 7, 10, 4, RGB(0x9AD6FF));
-    rect(51, 11, 10, 3, RGB(0x6FB062));
-    px(58, 8, RGB(0xD97757)); px(59, 8, RGB(0xD97757));
+    rect(80, 28, 16, 12, RGB(0xC9A45C));
+    rect(81, 29, 14, 5, RGB(0x9AD6FF));
+    rect(81, 34, 14, 5, RGB(0x6FB062));
+    rect(89, 31, 2, 2, RGB(0xD97757));
     /* plant */
-    rect(71, 24, 5, 4, RGB(0xB5653F));
-    rect(72, 19, 1, 5, RGB(0x4E9A44));
-    rect(74, 18, 1, 6, RGB(0x4E9A44));
-    rect(70, 20, 2, 2, RGB(0x6CC05C));
-    rect(75, 19, 2, 2, RGB(0x6CC05C));
-    rect(72, 17, 2, 2, RGB(0x6CC05C));
+    rect(99, 52, 7, 6, RGB(0xB5653F));
+    rect(101, 45, 1, 7, RGB(0x4E9A44));
+    rect(104, 44, 1, 8, RGB(0x4E9A44));
+    rect(98, 46, 3, 3, RGB(0x6CC05C));
+    rect(104, 45, 3, 3, RGB(0x6CC05C));
+    rect(101, 42, 3, 3, RGB(0x6CC05C));
     /* cushion */
-    rect(29, 31, 24, 4, RGB(0xB94A4A));
-    rect(30, 30, 22, 1, RGB(0xD46A64));
-    rect(29, 35, 24, 1, RGB(0x8E3636));
+    rect(36, 60, 46, 6, RGB(0xB94A4A));
+    rect(38, 59, 42, 1, RGB(0xD46A64));
+    rect(36, 66, 46, 1, RGB(0x8E3636));
 }
 
 static void darken(void)
 {
     for (int y = 0; y < SCENE_LH; y++)
-        for (int x = 0; x < SCENE_LW; x++) {
-            uint16_t c = s_fb[y][x];
-            /* halve each channel */
-            s_fb[y][x] = (uint16_t)((c >> 1) & 0x7BEF);
-        }
+        for (int x = 0; x < SCENE_LW; x++) s_fb[y][x] = (uint16_t)((s_fb[y][x] >> 1) & 0x7BEF);
 }
 
 /* ---- scenes ---- */
@@ -234,49 +245,48 @@ void scene_render(uint16_t *out, scene_mode_t mode, float t, float mode_t, bool 
     case SCENE_RUN: {
         meadow(t, 26.0f);
         bool b = ((int)(t * 9.0f)) % 2;
-        critter(30, 35 - (b ? 1 : 0), EYES_SIDE, b ? LEGS_RUN_B : LEGS_RUN_A, false);
-        /* dust kicked up behind */
-        int d = (int)(t * 9.0f) % 3;
-        px(27 - d, 34, RGB(0xD8C9A3));
-        px(25 - d * 2, 33, RGB(0xE6DCC0));
+        critter(40, FEET - (b ? CK : 0), EYES_SIDE, b ? LEGS_RUN_B : LEGS_RUN_A, false);
+        int d = (int)(t * 9.0f) % 3;   /* dust kicked up behind */
+        rect(36 - d * 2, FEET - 3, 2, 2, RGB(0xE6DCC0));
+        rect(32 - d * 3, FEET - 5, 2, 2, RGB(0xF1EBD8));
         break;
     }
     case SCENE_THINK: {
         meadow(t, 7.0f);
         bool b = ((int)(t * 3.0f)) % 2;
-        critter(30, 35, EYES_SIDE, b ? LEGS_RUN_B : LEGS_RUN_A, false);
+        critter(40, FEET, EYES_SIDE, b ? LEGS_RUN_B : LEGS_RUN_A, false);
         int n = (int)(t * 2.0f) % 4;   /* bubbles pop in one by one */
-        if (n >= 1) rect(44, 24, 1, 1, C_WHITE);
-        if (n >= 2) rect(46, 21, 2, 2, C_WHITE);
+        if (n >= 1) rect(70, 40, 2, 2, C_WHITE);
+        if (n >= 2) rect(74, 35, 3, 3, C_WHITE);
         if (n >= 3) {
-            rect(49, 15, 7, 4, C_WHITE);
-            rect(50, 14, 5, 6, C_WHITE);
-            px(51, 17, C_EYE); px(52, 17, C_EYE); px(53, 17, C_EYE);
+            rect(78, 24, 16, 8, C_WHITE);
+            rect(80, 22, 12, 12, C_WHITE);
+            rect(81, 27, 2, 2, C_EYE); rect(85, 27, 2, 2, C_EYE); rect(89, 27, 2, 2, C_EYE);
         }
         break;
     }
     case SCENE_ASK:
     case SCENE_ALERT: {
         meadow(t, 0.0f);
-        int hop = mode_t < 0.6f ? (int)(fabsf(sinf(mode_t * 10.5f)) * 2.0f) : 0;
-        critter(34, 35 - hop, EYES_FRONT, LEGS_STAND, false);
+        int hop = mode_t < 0.6f ? (int)(fabsf(sinf(mode_t * 10.5f)) * 4.0f) : 0;
+        critter(44, FEET - hop, EYES_FRONT, LEGS_STAND, false);
         bool on = ((int)(t * 2.5f)) % 2 == 0 || mode_t < 1.0f;
         uint16_t c = danger ? RGB(0xFF3B3B) : RGB(0xFFC530);
         if (on) {
-            rect(37, 14, 7, 9, RGB(0x1A1414));
-            glyph(mode == SCENE_ASK && !danger ? G_Q : G_X, 5, 39, 16, c);
-            px(40, 23, RGB(0x1A1414));
+            rect(52, 26, 13, 17, RGB(0x1A1414));
+            glyph(mode == SCENE_ASK && !danger ? G_Q : G_X, 5, 55, 29, 2, c);
+            rect(57, 43, 3, 2, RGB(0x1A1414));
         }
         break;
     }
     case SCENE_HOME_HAPPY: {
         home(hour, false);
-        int hop = (int)(fabsf(sinf(t * 6.0f)) * 4.0f);
-        critter(34, 35 - hop, EYES_HAPPY, LEGS_STAND, true);
+        int hop = (int)(fabsf(sinf(t * 6.0f)) * 6.0f);
+        critter(44, FEET - hop, EYES_HAPPY, LEGS_STAND, true);
         int s = (int)(t * 6.0f) % 4;   /* sparkles */
         uint16_t sc = RGB(0xFFE07A);
-        if (s == 0 || s == 2) { px(30, 20, sc); px(29, 21, sc); px(31, 21, sc); px(30, 22, sc); }
-        if (s == 1 || s == 3) { px(50, 18, sc); px(49, 19, sc); px(51, 19, sc); px(50, 20, sc); }
+        if (s == 0 || s == 2) { rect(38, 34, 2, 2, sc); rect(36, 36, 2, 2, sc); rect(40, 36, 2, 2, sc); rect(38, 38, 2, 2, sc); }
+        if (s == 1 || s == 3) { rect(78, 30, 2, 2, sc); rect(76, 32, 2, 2, sc); rect(80, 32, 2, 2, sc); rect(78, 34, 2, 2, sc); }
         break;
     }
     case SCENE_HOME_REST:
@@ -284,11 +294,11 @@ void scene_render(uint16_t *out, scene_mode_t mode, float t, float mode_t, bool 
         bool dark = mode == SCENE_HOME_DARK;
         home(hour, dark);
         int breathe = ((int)(t / 1.6f)) % 2;
-        critter(35, 31 + breathe, EYES_CLOSED, LEGS_NONE, false);
+        critter(45, 60 + breathe, EYES_CLOSED, LEGS_NONE, false);
         for (int k = 0; k < 3; k++) {
             float p = fmodf(t * 0.35f + (float)k / 3.0f, 1.0f);
             if (p > 0.85f) continue;
-            glyph(G_Z, 3, 47 + (int)(p * 7.0f), 20 - (int)(p * 16.0f), C_WHITE);
+            glyph(G_Z, 3, 74 + (int)(p * 10.0f), 42 - (int)(p * 20.0f), 2, C_WHITE);
         }
         if (dark) darken();
         break;

@@ -4,6 +4,7 @@ import { BridgeHttpServer } from "./httpServer.js";
 import { loadConfig, Policy } from "./policy.js";
 import { StateMessage } from "./protocol.js";
 import { SerialManager } from "./serialManager.js";
+import { WatchSettingsStore } from "./watchSettings.js";
 
 interface CliArgs {
   mock: boolean;
@@ -52,9 +53,15 @@ async function main(): Promise<void> {
 
   const policy = new Policy(config);
 
+  // Menu settings from the watch, kept next to config.json.
+  const settings = new WatchSettingsStore(
+    path.join(path.dirname(cli.configPath), "watch-settings.json"),
+    { timeout: config.approvalTimeoutSec }
+  );
+
   let serialManager!: SerialManager;
   const approvalQueue = new ApprovalQueue({
-    timeoutMs: config.approvalTimeoutSec * 1000,
+    timeoutMs: settings.get().timeout * 1000,
     onSend: (msg) => {
       serialManager.send(msg);
     },
@@ -67,6 +74,7 @@ async function main(): Promise<void> {
       dtr: config.dtr,
       rts: config.rts,
       mock: cli.mock,
+      settings,
     },
     {
       getProject: () => currentProject,
@@ -82,6 +90,9 @@ async function main(): Promise<void> {
       },
       onApprovalRes: (id, decision) => {
         approvalQueue.handleResponse(id, decision);
+      },
+      onSettingsChanged: (s) => {
+        approvalQueue.setTimeoutSec(s.timeout);
       },
       onDisconnect: () => {
         approvalQueue.cancelAll("StopWatch disconnected");
@@ -106,7 +117,7 @@ async function main(): Promise<void> {
 
   const listeningPort = await httpServer.start();
   console.log(
-    `[bridge] HTTP listening on http://127.0.0.1:${listeningPort} (dangerMode=${config.dangerMode}, timeout=${config.approvalTimeoutSec}s)`
+    `[bridge] HTTP listening on http://127.0.0.1:${listeningPort} (dangerMode=${config.dangerMode}, timeout=${settings.get().timeout}s)`
   );
 
   serialManager.start();

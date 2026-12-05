@@ -6,6 +6,7 @@ import {
   TickMessage,
   WatchToPcMessage,
 } from "./protocol.js";
+import { WatchSettings, WatchSettingsStore } from "./watchSettings.js";
 
 const WATCH_VENDOR_ID = "303a";
 const WATCH_PRODUCT_ID = "1001";
@@ -18,6 +19,8 @@ export interface SerialManagerConfig {
   dtr: boolean;
   rts: boolean;
   mock: boolean;
+  /** Persisted menu settings; an in-memory store is used if omitted. */
+  settings?: WatchSettingsStore;
 }
 
 export interface SerialManagerCallbacks {
@@ -27,6 +30,7 @@ export interface SerialManagerCallbacks {
   onApprovalRes: (id: string, decision: string) => void;
   onDisconnect: () => void;
   onMuteChanged?: (muted: boolean) => void;
+  onSettingsChanged?: (settings: WatchSettings) => void;
 }
 
 function normalizeHexId(id?: string): string {
@@ -46,7 +50,7 @@ export class SerialManager {
   private port: SerialPort | null = null;
   private connected = false;
   private currentPortPath: string | null = null;
-  private muted = false;
+  private readonly settings: WatchSettingsStore;
   private stopped = false;
 
   private lineBuffer = "";
@@ -58,6 +62,7 @@ export class SerialManager {
   constructor(config: SerialManagerConfig, callbacks: SerialManagerCallbacks) {
     this.config = config;
     this.callbacks = callbacks;
+    this.settings = config.settings ?? new WatchSettingsStore(null);
   }
 
   isConnected(): boolean {
@@ -69,7 +74,7 @@ export class SerialManager {
   }
 
   isMuted(): boolean {
-    return this.muted;
+    return this.settings.get().muted;
   }
 
   start(): void {
@@ -175,10 +180,23 @@ export class SerialManager {
       }
       case "action": {
         if (msg.cmd === "toggle_mute") {
-          this.muted = !this.muted;
-          console.log(`[watch] action toggle_mute → muted=${this.muted}`);
-          this.callbacks.onMuteChanged?.(this.muted);
+          const muted = !this.settings.get().muted;
+          this.settings.set("muted", muted);
+          console.log(`[watch] action toggle_mute → muted=${muted}`);
+          this.callbacks.onMuteChanged?.(muted);
+          this.callbacks.onSettingsChanged?.(this.settings.get());
           this.sendTick();
+        } else if (msg.cmd === "set" && typeof msg.key === "string") {
+          const before = this.settings.get();
+          if (this.settings.set(msg.key, msg.value)) {
+            const after = this.settings.get();
+            console.log(`[watch] action set ${msg.key}=${JSON.stringify(msg.value)}`);
+            if (before.muted !== after.muted) this.callbacks.onMuteChanged?.(after.muted);
+            this.callbacks.onSettingsChanged?.(after);
+          } else {
+            console.warn(`[watch] action set rejected: ${msg.key}=${JSON.stringify(msg.value)}`);
+          }
+          this.sendTick();   // echo the stored values either way
         }
         break;
       }
@@ -371,12 +389,14 @@ export class SerialManager {
 
   private sendTick(): void {
     if (!this.connected) return;
+    const s = this.settings.get();
     const tick: TickMessage = {
       type: "tick",
       ts: Math.floor(Date.now() / 1000),
       tz: getLocalTzOffsetSeconds(),
       project: this.callbacks.getProject(),
-      muted: this.muted,
+      muted: s.muted,
+      cfg: { bright: s.bright, vib: s.vib, snd: s.snd, timeout: s.timeout },
     };
     this.send(tick);
   }

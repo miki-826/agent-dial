@@ -9,3 +9,4 @@ firmware/sdkconfig.old
 .omc/
 **/.omc/
 bridge/src/*.js
+bridge/watch-settings.json

@@ -31,8 +31,8 @@ export interface ApprovalQueueOptions {
 }
 
 export class ApprovalQueue {
-  private readonly timeoutMs: number;
-  private readonly timeoutSec: number;
+  private timeoutMs: number;
+  private timeoutSec: number;
   private readonly onSend: (
     msg: ApprovalReqMessage | ApprovalCancelMessage
   ) => void;
@@ -44,6 +44,12 @@ export class ApprovalQueue {
     this.timeoutMs = options.timeoutMs;
     this.timeoutSec = Math.max(1, Math.round(options.timeoutMs / 1000));
     this.onSend = options.onSend;
+  }
+
+  /** Applies to requests enqueued from now on. */
+  setTimeoutSec(sec: number): void {
+    this.timeoutSec = Math.max(1, Math.round(sec));
+    this.timeoutMs = this.timeoutSec * 1000;
   }
 
   get size(): number {

@@ -6,6 +6,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "protocol.h"
+#include "sound.h"
 #include "ui.h"
 
 static const char *TAG = "main";
@@ -31,6 +32,7 @@ static void lvgl_task(void *arg)
 void app_main(void)
 {
     ESP_ERROR_CHECK(board_init());
+    sound_init();
     QueueHandle_t q = proto_start();
     ESP_LOGI(TAG, "starting UI");
     xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12 * 1024, q, 4, NULL, 1);

@@ -150,6 +150,18 @@ static esp_err_t add_device(uint8_t addr, uint32_t hz, i2c_master_dev_handle_t *
     return i2c_master_bus_add_device(s_i2c, &cfg, dev);
 }
 
+/* For the audio module: the shared I2C bus and a push-pull expander output (IO1..IO16). */
+i2c_master_bus_handle_t board_i2c_bus(void)
+{
+    return s_i2c;
+}
+
+esp_err_t board_ioe_set(int pin, bool high)
+{
+    ESP_RETURN_ON_FALSE(s_ioe && pin >= 1 && pin <= 16, ESP_ERR_INVALID_ARG, TAG, "ioe pin");
+    return ioe_set(IOE_PIN(pin), high);
+}
+
 /* ---- vibration ---- */
 
 static void motor(bool on)

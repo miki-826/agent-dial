@@ -62,6 +62,16 @@ void proto_send_action(const char *cmd)
     send_obj(o);
 }
 
+void proto_send_set(const char *key, int value)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "type", "action");
+    cJSON_AddStringToObject(o, "cmd", "set");
+    cJSON_AddStringToObject(o, "key", key);
+    cJSON_AddNumberToObject(o, "value", value);
+    send_obj(o);
+}
+
 void proto_log(const char *fmt, ...)
 {
     char msg[200];
@@ -108,6 +118,18 @@ static void handle_line(char *line)
         m.tz = cJSON_IsNumber(tz) ? (int32_t)tz->valuedouble : 0;
         m.muted = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "muted"));
         copy_str(m.project, sizeof(m.project), o, "project");
+        const cJSON *cfg = cJSON_GetObjectItemCaseSensitive(o, "cfg");
+        if (cJSON_IsObject(cfg)) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(cfg, "bright");
+            const cJSON *to = cJSON_GetObjectItemCaseSensitive(cfg, "timeout");
+            m.has_cfg = true;
+            m.cfg_bright = cJSON_IsNumber(b) && b->valuedouble >= 1 && b->valuedouble <= 4 ? (int)b->valuedouble : 3;
+            m.cfg_vib = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cfg, "vib"));
+            const cJSON *sn = cJSON_GetObjectItemCaseSensitive(cfg, "snd");
+            m.cfg_snd = cJSON_IsNumber(sn) && sn->valuedouble >= 0 && sn->valuedouble <= 3 ? (int)sn->valuedouble
+                        : cJSON_IsFalse(sn) ? 0 : 3;
+            m.cfg_timeout = cJSON_IsNumber(to) ? (int)to->valuedouble : 30;
+        }
     } else if (strcmp(type->valuestring, "state") == 0) {
         m.type = MSG_STATE;
         copy_str(m.state, sizeof(m.state), o, "state");

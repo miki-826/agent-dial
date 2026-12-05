@@ -1,14 +1,19 @@
 #pragma once
-/* Pixel-art scenes with the orange Claude critter: a side-scrolling meadow
- * while Claude works, and a little home where it rests in between. Drawn at
- * SCENE_LW x SCENE_LH and scaled by SCENE_SCALE into an RGB565 buffer. */
+/* Full-screen pixel-art scenes with the orange Claude critter: a
+ * side-scrolling meadow while Claude works, and a little home where it rests
+ * in between. Drawn at SCENE_LW x SCENE_LH and scaled by SCENE_SCALE into an
+ * RGB565 buffer that covers the whole round panel.
+ *
+ * Layout (screen y from the centre): the clock sits over the sky around
+ * y = -160, the critter stands around y = -60..+10, and the text panel covers
+ * the ground from about y = +25 down. */
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SCENE_LW 80
-#define SCENE_LH 40
+#define SCENE_LW 117
+#define SCENE_LH 117
 #define SCENE_SCALE 4
-#define SCENE_W (SCENE_LW * SCENE_SCALE)
+#define SCENE_W (SCENE_LW * SCENE_SCALE)   /* 468: a pixel wider than the panel */
 #define SCENE_H (SCENE_LH * SCENE_SCALE)
 
 typedef enum {

@@ -10,6 +10,8 @@ export interface TickMessage {
   tz: number;
   project: string;
   muted: boolean;
+  /** Menu settings echoed back to the watch (see watchSettings.ts). */
+  cfg?: { bright: number; vib: boolean; snd: number; timeout: number };
 }
 
 export interface StateMessage {
@@ -57,6 +59,9 @@ export interface ApprovalResMessage {
 export interface ActionMessage {
   type: "action";
   cmd: string;
+  /** cmd "set": which setting and its new value */
+  key?: string;
+  value?: unknown;
 }
 
 export interface LogMessage {

@@ -12,6 +12,11 @@ typedef struct {
     int64_t ts;          /* tick: unix seconds */
     int32_t tz;          /* tick: offset from UTC in seconds */
     bool muted;          /* tick */
+    bool has_cfg;        /* tick carried menu settings: */
+    bool cfg_vib;
+    int cfg_snd;         /* 0 off, 1-3 volume */
+    int cfg_bright;      /* 1-4 */
+    int cfg_timeout;     /* seconds */
     bool danger;         /* approval_req */
     int timeout;         /* approval_req: seconds */
     int progress;        /* state: 0-100 through the TODO list, -1 unknown */
@@ -29,4 +34,6 @@ void proto_send_raw(const char *json);
 void proto_send_ready(void);
 void proto_send_approval(const char *id, const char *decision);
 void proto_send_action(const char *cmd);
+/* Menu change, stored on the PC and echoed back in the next tick. */
+void proto_send_set(const char *key, int value);
 void proto_log(const char *fmt, ...);

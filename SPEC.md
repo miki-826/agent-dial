@@ -86,7 +86,7 @@ PC → StopWatch：
 
 | type | 例 |
 | --- | --- |
-| `tick` | `{"type":"tick","ts":1764918000,"tz":32400,"project":"claude-watch","muted":false}`（2秒間隔） |
+| `tick` | `{"type":"tick","ts":1764918000,"tz":32400,"project":"claude-watch","muted":false,"cfg":{"bright":3,"vib":true,"snd":3,"timeout":30}}`（2秒間隔。`cfg` は時計メニューの設定：明るさ1-4、振動、承認音0-3（オフ/小/中/大）、承認待ち秒15/30/60。PC側 `bridge/watch-settings.json` に保存） |
 | `state` | `{"type":"state","state":"WORKING","tool":"Edit","detail":"src/bridge.ts","progress":40}`（`progress` は WORKING/THINKING のみ・任意。Claude の TODO リスト（TodoWrite / TaskCreate・TaskUpdate）の完了率 0-100） |
 | `approval_req` | `{"type":"approval_req","id":"req_01","tool":"Bash","detail":"npm run build","danger":false,"timeout":30}` |
 | `approval_cancel` | `{"type":"approval_cancel","id":"req_01","reason":"timeout"}` |
@@ -97,7 +97,7 @@ StopWatch → PC：
 | --- | --- |
 | `ready` | `{"type":"ready","fw":"0.1.0","device":"m5-stopwatch"}` |
 | `approval_res` | `{"type":"approval_res","id":"req_01","decision":"allow"}` |
-| `action` | `{"type":"action","cmd":"toggle_mute"}` |
+| `action` | `{"type":"action","cmd":"toggle_mute"}` / `{"type":"action","cmd":"set","key":"bright","value":4}`（メニューの設定変更。key は bright/vib/snd/timeout） |
 | `log` | `{"type":"log","msg":"..."}`（デバッグ用、ブリッジは表示のみ） |
 
 ## 7. UI・操作

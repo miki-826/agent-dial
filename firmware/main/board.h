@@ -7,6 +7,7 @@
  */
 #include <stdbool.h>
 #include <stdint.h>
+#include "driver/i2c_master.h"
 #include "esp_err.h"
 #include "lvgl.h"
 
@@ -19,5 +20,9 @@ lv_display_t *board_display_start(void);
 void board_set_brightness(uint8_t level);
 /* Plays on/off steps in ms (on, off, on, ...), replacing any pattern playing. */
 void board_vibrate(const uint16_t *steps, int n);
-bool board_key_left(void);    /* yellow, upper left */
+/* The shared I2C bus (valid after board_init()). */
+i2c_master_bus_handle_t board_i2c_bus(void);
+/* Drive an IO-expander output, pin 1..16 (IO3 = audio rail, IO10 = speaker amp; both start low). */
+esp_err_t board_ioe_set(int pin, bool high);
+bool board_key_left(void);   /* yellow, upper left */
 bool board_key_right(void);   /* blue, upper right */

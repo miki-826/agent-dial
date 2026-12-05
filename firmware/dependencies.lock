@@ -19,6 +19,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/esp_codec_dev:
+    component_hash: df70f10af8d7b922add7b9d07372c9c97ab356e58d72b7a892050227c2d44348
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.5.11
   espressif/esp_lcd_co5300:
     component_hash: 1a5cbaa0069c3c72c238e5a1eb32ec9dd390ec1c7c46b24bf44b9037f2fe6c56
     dependencies:
@@ -46,9 +56,10 @@ dependencies:
     version: 9.5.0
 direct_dependencies:
 - espressif/cjson
+- espressif/esp_codec_dev
 - espressif/esp_lcd_co5300
 - idf
 - lvgl/lvgl
-manifest_hash: 976aea0500ed59aaef6d7797e0f68ccc426c0b595ac318d3b5afdad5bb1a0bbe
+manifest_hash: d732fd4b073eac54917373ad678e4efea27b7fee59e1a44cbf114d7f489d0469
 target: esp32s3
 version: 3.0.0
