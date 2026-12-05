@@ -158,11 +158,11 @@ describe("formatToolDetail & extractProjectName", () => {
 
   it("extracts project name from Windows and POSIX cwds", () => {
     assert.equal(
-      extractProjectName("C:\\Users\\micke\\src\\claude-watch-console"),
+      extractProjectName("C:\\Users\\dev\\src\\claude-watch-console"),
       "claude-watch-console"
     );
     assert.equal(
-      extractProjectName("C:\\Users\\micke\\src\\claude-watch-console\\"),
+      extractProjectName("C:\\Users\\dev\\src\\claude-watch-console\\"),
       "claude-watch-console"
     );
     assert.equal(extractProjectName("/home/user/my-app"), "my-app");

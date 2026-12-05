@@ -2,7 +2,7 @@
  * M5Stack StopWatch hardware. Register values, pins and the init order are
  * the Muse Gadget SDK's (components/muse/boards/board_m5stack_stopwatch.c,
  * Copyright (c) Meta Platforms, Inc. and affiliates, Apache-2.0), cut down to
- * what this firmware uses: no audio, no IMU, no light sleep.
+ * what this firmware uses (audio lives in sound.c): no IMU, no light sleep.
  */
 #include "board.h"
 

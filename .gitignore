@@ -10,3 +10,6 @@ firmware/sdkconfig.old
 **/.omc/
 bridge/src/*.js
 bridge/watch-settings.json
+# local notes
+HANDOFF.md
+TASK_bridge.md

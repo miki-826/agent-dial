@@ -1,0 +1,23 @@
+name: bridge
+on:
+  push:
+    paths: ["bridge/**", "hooks/**", ".github/workflows/bridge.yml"]
+  pull_request:
+    paths: ["bridge/**", "hooks/**", ".github/workflows/bridge.yml"]
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: bridge/package-lock.json
+      - run: npm ci
+        working-directory: bridge
+      - run: npm test
+        working-directory: bridge

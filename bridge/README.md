@@ -59,3 +59,11 @@ curl http://127.0.0.1:17321/status
 ```bash
 npm test
 ```
+
+## 時計の設定メニュー
+
+時計の設定メニュー（右スワイプ）で変えた値は `watch-settings.json`（このフォルダ、git 管理外）に保存され、2 秒ごとの `tick` で時計に送り返されます。
+
+## 自動起動（Windows）
+
+`start-hidden.vbs` はウィンドウを出さずにブリッジを起動し、ログを `bridge.log` に書きます。ログイン時に起動するには、リポジトリのルートで `node hooks/install.mjs --autostart` を実行します。

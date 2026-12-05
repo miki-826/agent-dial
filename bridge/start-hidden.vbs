@@ -1,4 +1,6 @@
-' Starts the claude-watch bridge with no window. Log: bridge\bridge.log
+' Starts the agent-dial bridge with no window (log: bridge\bridge.log).
+' Registered for Windows login by: node hooks/install.mjs --autostart
+Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
-sh.CurrentDirectory = "C:\Users\micke\src\claude-watch-console\bridge"
-sh.Run "cmd /c """"C:\Program Files\nodejs\node.exe"" dist\index.js > bridge.log 2>&1""", 0, False
+sh.CurrentDirectory = fso.GetParentFolderName(WScript.ScriptFullName)
+sh.Run "cmd /c node dist\index.js > bridge.log 2>&1", 0, False
